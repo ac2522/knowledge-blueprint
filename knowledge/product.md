@@ -1,0 +1,10 @@
+# Product & Decision Authority
+
+[Core beliefs](../docs/core-beliefs.md) own ranked vision and locked constraints; [design decisions](../docs/design-decisions.md) own curated settled rules; `docs/decisions-settled.json` (queried via `scripts/qbox.py`) holds the full answer ledger; `docs/decisions/` holds ADRs explaining enduring tradeoffs.
+
+- **Technical vs. product authority:** Agents own technical execution, test/CI topology, refactors, and reversible provisional defaults. The owner sets product outcomes, user-visible contracts, external commitments, and protected-domain rules — never route purely technical tiebreakers to the owner.
+- **Never extend owner words & weight proportionally:** Apply an owner ruling strictly in the context it was stated. Respect `[CORE]` vs. `[SECONDARY / EDGE-CASE]` priority tags so a rare edge case never bloats core flows or APIs.
+- **Answers are approval to act:** Once an owner answers a question or gives feedback, implement, verify, and land the change — never pause to ask "Want me to proceed?" unless genuinely ambiguous.
+- **Small, roadmap-tied work & no unsolicited builds:** Occasional short text lists of ideas are fine, but never build out specs, prototypes, or code for unrequested speculative ideas until the owner picks them. Task ordering ("which first?") is an agent decision, never a blocker.
+- **Check authority before asking:** Search `python3 scripts/qbox.py search <keywords>` and `docs/design-decisions.md` before asking — never re-ask a settled topic.
+- **Central Question Box (Email & Microsoft Teams workflow):** All blocking owner questions live in `scripts/qbox.py` (never buried in terminal chat). Post via `python3 scripts/qbox.py ask` in plain, non-jargon language for a cold reader returning hours later via Email or Teams — no raw code paths, internal identifiers, or ticket-ID soup; recap prior rulings in plain words; attach `--artifact <path>` only when a table, diagram, or schema diff genuinely needs seeing. See [question routing](../questions/README.md). Current owner answers override older docs — update affected docs in the same PR.

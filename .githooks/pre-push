@@ -1,0 +1,133 @@
+#!/bin/sh
+# Refuse pushing untested commits to main unless a clean, matching check-fast
+# receipt exists (and reject non-code receipts whenever pushed commits touch
+# code files matched by harness/config.json -> code_file_regex).
+# Emergency bypass: SKIP_PRE_PUSH_RECEIPT=1
+set -eu
+
+[ "${SKIP_PRE_PUSH_RECEIPT:-0}" = "1" ] && exit 0
+
+ROOT="$(git rev-parse --show-toplevel)"
+HOOKS_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+COMMON_DIR="$(git rev-parse --path-format=absolute --git-common-dir)"
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ -n "${local_sha:-}" ] || continue
+  [ "$local_sha" != "0000000000000000000000000000000000000000" ] || continue
+  python3 - "$ROOT" "$HOOKS_ROOT" "$COMMON_DIR" "$local_sha" "$remote_ref" "${remote_sha:-}" <<'PY'
+import hashlib, json, os, pathlib, re, subprocess, sys
+
+root = pathlib.Path(sys.argv[1]).resolve()
+hooks_root = pathlib.Path(sys.argv[2]).resolve()
+common_dir = pathlib.Path(sys.argv[3]).resolve()
+local_sha = sys.argv[4]
+remote_ref = sys.argv[5]
+remote_sha = sys.argv[6]
+
+cfg_path = hooks_root / "harness" / "config.json"
+cfg = {}
+if cfg_path.is_file():
+    try:
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        print(f"ERROR: pre-push: invalid harness/config.json (fail-closed): {exc}", file=sys.stderr)
+        sys.exit(1)
+
+main_branch = str(cfg.get("main_branch") or "main")
+if remote_ref != f"refs/heads/{main_branch}":
+    sys.exit(0)
+
+code_re = re.compile(str(cfg.get("code_file_regex") or r".*"))
+
+
+def receipt_path_for_root() -> pathlib.Path:
+    env_p = os.environ.get("CHECK_FAST_RECEIPT")
+    if env_p:
+        return pathlib.Path(env_p)
+    key = hashlib.sha256(str(root).encode("utf-8")).hexdigest()[:12]
+    return common_dir / f"last-check-fast-{key}.json"
+
+
+def diff_names(range_spec: str) -> list[str]:
+    raw = subprocess.check_output(
+        [
+            "git", "-C", str(root), "-c", "diff.relative=false",
+            "diff", "--name-only", "--no-renames", "-z", "--diff-filter=ACMRD", range_spec,
+        ],
+    )
+    return [p.decode("utf-8", errors="surrogateescape") for p in raw.split(b"\x00") if p]
+
+
+receipt_path = receipt_path_for_root()
+if not receipt_path.is_file():
+    print(f"ERROR: pre-push: no check-fast receipt at {receipt_path} for {local_sha[:9]}", file=sys.stderr)
+    print(f"Run ./scripts/check-fast.sh --base origin/{main_branch} before pushing to {main_branch}.", file=sys.stderr)
+    sys.exit(1)
+try:
+    rec = json.loads(receipt_path.read_text(encoding="utf-8"))
+except Exception as exc:
+    print(f"ERROR: pre-push: unreadable receipt {receipt_path}: {exc}", file=sys.stderr)
+    sys.exit(1)
+
+if rec.get("exit_code") != 0 or rec.get("commit") != local_sha or rec.get("dirty") is not False:
+    print(
+        f"ERROR: pre-push: receipt commit={str(rec.get('commit', ''))[:9]} "
+        f"dirty={rec.get('dirty')} exit={rec.get('exit_code')} does not prove clean HEAD {local_sha[:9]}.",
+        file=sys.stderr,
+    )
+    print(f"Commit cleanly and run ./scripts/check-fast.sh --base origin/{main_branch} before pushing.", file=sys.stderr)
+    sys.exit(1)
+
+mode = rec.get("mode")
+if mode not in ("code", "non-code"):
+    print(f"ERROR: pre-push: unknown receipt mode {mode!r} (expected 'code' or 'non-code').", file=sys.stderr)
+    sys.exit(1)
+
+push_base = None
+if remote_sha and remote_sha != "0" * 40:
+    if subprocess.run(["git", "-C", str(root), "cat-file", "-e", f"{remote_sha}^{{commit}}"], stderr=subprocess.DEVNULL).returncode == 0:
+        push_base = remote_sha
+if push_base is None:
+    om = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "--verify", f"origin/{main_branch}^{{commit}}"],
+        capture_output=True, text=True,
+    )
+    if om.returncode == 0 and om.stdout.strip():
+        push_base = om.stdout.strip()
+
+if push_base:
+    pushed_files = diff_names(f"{push_base}..{local_sha}")
+else:
+    raw = subprocess.check_output(["git", "-C", str(root), "ls-tree", "-r", "--name-only", "-z", local_sha])
+    pushed_files = [p.decode("utf-8", errors="surrogateescape") for p in raw.split(b"\x00") if p]
+
+if mode == "code":
+    base_val = rec.get("base")
+    if not isinstance(base_val, str) or not base_val.strip():
+        print(f"ERROR: pre-push: code receipt for {local_sha[:9]} has empty 'base' (run with --base origin/{main_branch}).", file=sys.stderr)
+        sys.exit(1)
+elif mode == "non-code":
+    code_hits = [f for f in pushed_files if code_re.search(f)]
+    if code_hits:
+        print(
+            f"ERROR: pre-push: receipt mode is 'non-code', but push touches code files: {', '.join(code_hits[:5])}",
+            file=sys.stderr,
+        )
+        print(f"Run ./scripts/check-fast.sh --base origin/{main_branch} (full check) before pushing.", file=sys.stderr)
+        sys.exit(1)
+
+protect_script = hooks_root / "harness" / "hooks" / "protect-paths.py"
+if not protect_script.is_file():
+    print(f"ERROR: pre-push: missing protect-paths hook at {protect_script} (fail-closed)", file=sys.stderr)
+    sys.exit(1)
+if pushed_files:
+    for i in range(0, len(pushed_files), 500):
+        res = subprocess.run(
+            [sys.executable, str(protect_script), "--files", *pushed_files[i : i + 500]],
+            cwd=str(root),
+        )
+        if res.returncode != 0:
+            sys.exit(1)
+PY
+done
+exit 0

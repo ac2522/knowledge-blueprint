@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+ROOT="$(git rev-parse --show-toplevel)"
+if [ -f "$ROOT/harness/hooks/render-status.py" ]; then
+  python3 "$ROOT/harness/hooks/render-status.py" --sweep >/dev/null 2>&1 || true
+fi
+exit 0

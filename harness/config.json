@@ -1,0 +1,38 @@
+{
+  "project_name": "my-project",
+  "main_branch": "main",
+  "slot_count": 4,
+  "min_free_gib": 20,
+  "protected_paths": [
+    "config/production",
+    "infra/terraform/prod",
+    "billing/pricing"
+  ],
+  "protected_override_env": "OWNER_PROTECTED_OK",
+  "code_file_regex": "(^src/|^lib/|^pkg/|^services/|^migrations/|^pyproject\\.toml$|^package\\.json$|^Cargo\\.toml$|^go\\.mod$|\\.(py|ts|tsx|js|jsx|go|rs|java|cs|sql)$)",
+  "tier1_commands": [
+    "python3 scripts/eval-routing.py",
+    "python3 harness/hooks/hooks_test.py",
+    "python3 scripts/qbox_test.py"
+  ],
+  "jit_domains": [
+    {
+      "id": "core",
+      "prefixes": ["src/core/", "src/domain/", "pkg/core/"],
+      "silenced_by_docs": ["knowledge/primitives.md", "docs/architecture.md"],
+      "reminder": "[JIT context] Touching core domain ({rel}). Read `knowledge/primitives.md` and `docs/architecture.md` before adding new types or services — extend canonical primitives."
+    },
+    {
+      "id": "storage",
+      "prefixes": ["migrations/", "src/storage/", "src/db/", "src/persistence/"],
+      "silenced_by_docs": ["docs/threat-model.md", "docs/architecture.md"],
+      "reminder": "[JIT context] Touching storage/migrations ({rel}). Check `docs/threat-model.md` (lock order, backwards-compatible schema evolution, idempotency) before changing schemas or queries."
+    },
+    {
+      "id": "api",
+      "prefixes": ["src/api/", "src/http/", "src/rpc/", "proto/"],
+      "silenced_by_docs": ["docs/threat-model.md", "knowledge/primitives.md"],
+      "reminder": "[JIT context] Touching external boundary ({rel}). Check `docs/threat-model.md` (auth, input bounds, existence oracles, error redaction) and reuse existing validators in `knowledge/primitives.md`."
+    }
+  ]
+}

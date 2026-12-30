@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+HOOKS_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+exec python3 "$HOOKS_ROOT/harness/hooks/protect-paths.py" --staged

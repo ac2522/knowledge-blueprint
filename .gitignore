@@ -1,0 +1,28 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+
+# Environment / secrets
+.env
+.env.local
+.env.*
+!.env.example
+
+# Personal CLI overrides
+.claude/settings.local.json
+.claude/worktrees/
+
+# Agent harness runtime state (ephemeral open questions, claims, worktree leases)
+.harness-state/
+.worktrees/
+.agent.json
+
+# Build / test scratch
+__pycache__/
+*.pyc
+.pytest_cache/
+/dist/
+/build/
+/target/
+/node_modules/
